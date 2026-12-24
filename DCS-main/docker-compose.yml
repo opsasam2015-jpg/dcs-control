@@ -1,0 +1,34 @@
+services:
+  mongo:
+    image: mongo:7
+    command: ["--replSet", "rs0", "--bind_ip_all"]   # replica set requis pour Change Streams
+    ports: ["27017:27017"]
+    volumes: [mongo_data:/data/db]
+    healthcheck:
+      test: >
+        mongosh --quiet --eval "try{rs.status().ok}catch(e){rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}).ok}"
+      interval: 5s
+      timeout: 10s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  backend:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      MONGO_URI: mongodb://mongo:27017/?replicaSet=rs0
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      mongo: {condition: service_healthy}
+      redis: {condition: service_started}
+    ports: ["8000:8000"]
+  cupps:                     # simulateur du pont CUPPS (lecteur de passeport + imprimante)
+    build: ./tools/cupps_sim
+    ports: ["9001:9001"]
+  frontend:
+    build: ./frontend
+    ports: ["5173:80"]
+    depends_on: [backend, cupps]
+volumes:
+  mongo_data:

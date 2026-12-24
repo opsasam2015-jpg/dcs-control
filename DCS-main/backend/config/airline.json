@@ -1,0 +1,47 @@
+{
+  "_comment": "Configuration de DÉMONSTRATION : remplacez chaque valeur par celles de la compagnie, puis vérifiez avec : python -m app.core.airline_config config/airline.json",
+  "airline": {"code": "AA", "numeric": "001", "name": "Compagnie de démonstration"},
+
+  "baggage": {
+    "currency": "USD",
+    "max_bag_kg": 32,
+    "allowance": {
+      "Y": {"pieces": 1, "max_kg": 23},
+      "J": {"pieces": 2, "max_kg": 32}
+    },
+    "fees": {"extra_piece": 100, "overweight": 100}
+  },
+
+  "exit_row_ineligible_ssr": ["CHLD", "INF", "UMNR", "WCHR", "WCHS", "WCHC", "BLND", "DEAF", "DPNA", "PETC", "MEDA"],
+
+  "messages": {
+    "_comment": "Adressage Type B (SITA/ARINC) : laisser originator vide pour des messages sans en-tête.",
+    "originator": "",
+    "recipients": {"LDM": [], "PSM": [], "PTM": [], "BSM": []},
+    "priority": "QU"
+  },
+
+  "aircraft": {
+    "B738": {
+      "label": "Boeing 737-800 (16 J / 150 Y)",
+      "sections": [
+        {"cabin": "J", "rows": [1, 4], "letters": "ACDF", "aisle_after": "C"},
+        {"cabin": "Y", "rows": [7, 31], "letters": "ABCDEF", "aisle_after": "C", "exit_rows": [14, 15]}
+      ]
+    },
+    "A320": {
+      "label": "Airbus A320 (12 J / 136 Y)",
+      "sections": [
+        {"cabin": "J", "rows": [1, 3], "letters": "ACDF", "aisle_after": "C"},
+        {"cabin": "Y", "rows": [6, 28], "letters": "ABCDEF", "aisle_after": "C", "exit_rows": [10, 11], "blocked": ["28E", "28F"]}
+      ]
+    },
+    "E190": {
+      "label": "Embraer 190 (6 J / 84 Y)",
+      "sections": [
+        {"cabin": "J", "rows": [1, 2], "letters": "ACD", "aisle_after": "A"},
+        {"cabin": "Y", "rows": [4, 24], "letters": "ACDF", "aisle_after": "C", "exit_rows": [11]}
+      ]
+    }
+  }
+}
