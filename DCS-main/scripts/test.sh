@@ -22,7 +22,9 @@ docker compose exec -T backend python -m app.seed
 echo "== Vérification de la configuration compagnie"
 docker compose exec -T backend python -m app.core.airline_config
 
-echo "== Tests"
-cd backend
-python -m pip install -q -r requirements.txt
-DCS_REQUIRE_STACK=1 PYTHONPATH=. python -m pytest -v -rs "$@"
+echo "== Tests du serveur"
+python -m pip install -q -r backend/requirements.txt
+(cd backend && DCS_REQUIRE_STACK=1 PYTHONPATH=. python -m pytest -v -rs "$@")
+
+echo "== Conformité du pont CUPPS (simulateur)"
+python tools/cupps_bridge/contract_test.py ws://localhost:9001/cupps --sim http://localhost:9001

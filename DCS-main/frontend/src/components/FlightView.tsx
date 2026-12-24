@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, type AuditEntry, type DcsMessage, type DepartResult, type FlightInfo, type Role } from "../services/api";
 import EquipmentPanel from "./EquipmentPanel";
+import HostPanel from "./HostPanel";
+import PassengerListImport from "./PassengerListImport";
 
 interface Props {
   flightId: string; flight: FlightInfo; role: Role; onChanged: () => void;
@@ -102,9 +104,13 @@ export default function FlightView({ flightId, flight, role, onChanged, print }:
       )}
       {msg && <p role="status" style={{ color: msg.ok ? "#2e7d32" : "#c62828" }}>{msg.text}</p>}
 
+      {sup && flight.status === "OPEN" && <PassengerListImport flightId={flightId} onImported={onChanged} />}
+
       {sup && flight.status !== "DEPARTED" && (
         <EquipmentPanel flightId={flightId} currentType={flight.aircraft_type} onApplied={onChanged} onReprint={reprint} />
       )}
+
+      {sup && <HostPanel flightId={flightId} />}
 
       <section style={{ marginTop: 32, borderTop: "1px solid #cfd8dc", paddingTop: 16 }}>
         <h2>Messages émis</h2>

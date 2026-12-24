@@ -171,11 +171,15 @@ async def change_equipment(db, flight_id: str, aircraft_type: str, apply: bool, 
         undo = await host(flight_id, aircraft_type, flight.get("aircraft_type"),
                           [{"pax_id": x["pax_id"], "old_seat": x["new_seat"], "new_seat": x["old_seat"]} for x in reseats])
         if not undo.success:
-            log.error("Compensation Sabre impossible pour %s (%s -> %s) : %s",
-                      flight_id, aircraft_type, flight.get("aircraft_type"), undo.error_message)
-            raise EquipmentChangeError(503, f"Le vol a été modifié pendant le changement et l'annulation côté Sabre "
-                                            f"a échoué ({undo.error_message}) : régularisation manuelle requise "
-                                            f"(l'hôte est sur {aircraft_type}, le DCS sur {flight.get('aircraft_type')})")
+            from app.services.host_link import enqueue
+            await enqueue(db, "EQUIPMENT",
+                          {"flight_id": flight_id, "from_type": aircraft_type, "to_type": flight.get("aircraft_type"),
+                           "reseats": [{"pax_id": x["pax_id"], "old_seat": x["new_seat"], "new_seat": x["old_seat"]}
+                                       for x in reseats]},
+                          f"retour de {aircraft_type} à {flight.get('aircraft_type')} refusé : {undo.error_message}")
+            raise EquipmentChangeError(503, f"Le vol a été modifié pendant le changement et le retour arrière côté Sabre "
+                                            f"a échoué ({undo.error_message}) : il est programmé en reprise automatique "
+                                            f"(suivi : onglet Vol, « Échanges avec l'hôte »). Relancez ensuite le changement.")
         raise EquipmentChangeError(409, "Le plan a été modifié pendant le calcul (acceptation en cours ?) : "
                                         "rien n'a été changé, relancez le changement d'appareil")
     return report

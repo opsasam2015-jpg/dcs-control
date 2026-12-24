@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+tools/cupps_sim/prints/
+tools/cupps_bridge/prints/
+.venv/

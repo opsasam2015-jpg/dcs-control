@@ -58,6 +58,7 @@ def fresh_flight(mongo, api_up, agents):
     """Réinitialise le vol de démo (et les compteurs d'échec de connexion) avant chaque test."""
     f = build()
     mongo.flights.replace_one({"_id": f["_id"]}, f, upsert=True)
+    mongo.flights.delete_many({"_id": {"$ne": FLIGHT}})  # vols créés par d'autres tests
     mongo.messages.delete_many({"flight_id": FLIGHT})
     mongo.agents.update_many({}, {"$set": {"failed_attempts": 0, "locked_until": None}})
     yield

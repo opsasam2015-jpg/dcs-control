@@ -19,7 +19,8 @@ Messages (même format que frontend/src/hooks/useCuppsBridge.ts) :
     -> navigateur : {"type": "BCBP", "data": "M1DUPONT/JEAN…"}   (carte lue à la porte)
     <- navigateur : {"type": "PRINT_ATB", "payload": "<flux ZPL/PECTAB>"}
     <- navigateur : {"type": "PRINT_BTP", "payload": "<étiquette bagage ZPL>"}
-    -> navigateur : {"type": "PRINT_ACK", "data": {"file": ..., "ok": true}}  (ignoré par l'UI actuelle)
+    -> navigateur : {"type": "PRINT_ACK", "data": {"kind": "ATB"|"BTP", "ok": true, "file": ...}}
+                    ou {"type": "PRINT_ACK", "data": {"kind": …, "ok": false, "error": "PAPER OUT"}}  (affiché à l'agent)
 """
 import argparse
 import asyncio
@@ -50,6 +51,7 @@ PASSPORTS = [
 MRZ_FIELDS = ("last_name", "first_name", "passport_number", "nationality", "expiry")
 
 clients: set[ServerConnection] = set()
+printer_fault: str | None = None  # ex. "PAPER OUT" : les impressions sont refusées (PRINT_ACK ok=false)
 prints: list[dict] = []          # cartes imprimées, la plus récente en dernier
 events: list[str] = []           # journal affiché sur la page de pilotage
 OUT_DIR = Path("prints")
@@ -115,6 +117,10 @@ async def broadcast_bcbp(data: str) -> int:
 
 
 async def handle_print(ws: ServerConnection, payload: str, kind: str = "ATB") -> None:
+    if printer_fault:
+        log(f"Impression {kind} REFUSÉE : {printer_fault}")
+        await ws.send(json.dumps({"type": "PRINT_ACK", "data": {"kind": kind, "ok": False, "error": printer_fault}}))
+        return
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     now = datetime.now()
     if kind == "BTP":
@@ -133,7 +139,7 @@ async def handle_print(ws: ServerConnection, payload: str, kind: str = "ATB") ->
     log(f"Impression {kind} -> {path}")
     for line in lines:
         print(f"           │ {line}", flush=True)
-    await ws.send(json.dumps({"type": "PRINT_ACK", "data": {"file": str(path), "ok": True}}))
+    await ws.send(json.dumps({"type": "PRINT_ACK", "data": {"kind": kind, "file": str(path), "ok": True}}))
 
 
 async def ws_handler(ws: ServerConnection) -> None:
@@ -170,7 +176,7 @@ def _json(conn: ServerConnection, data: dict, status: int = 200) -> Response:
 
 
 def state() -> dict:
-    return {"clients": len(clients), "passports": [{"n": i, "label": p["label"]} for i, p in enumerate(PASSPORTS, 1)],
+    return {"clients": len(clients), "printer_fault": printer_fault, "passports": [{"n": i, "label": p["label"]} for i, p in enumerate(PASSPORTS, 1)],
             "prints": list(reversed(prints)), "events": list(reversed(events))}
 
 
@@ -192,6 +198,12 @@ async def process_request(conn: ServerConnection, request: Request) -> Response 
             return _json(conn, {"ok": False, "error": "passeport inconnu"}, 404)
         sent = await broadcast_mrz(PASSPORTS[n - 1])
         return _json(conn, {"ok": sent > 0, "sent_to": sent})
+    if path == "/api/printer-fault":  # ?mode=PAPER_OUT | JAM | off
+        global printer_fault
+        mode = (parse_qs(url.query).get("mode") or ["off"])[0].upper()
+        printer_fault = None if mode == "OFF" else {"PAPER_OUT": "PAPER OUT", "JAM": "PAPER JAM"}.get(mode, mode)
+        log(f"Imprimante : {printer_fault or 'réparée'}")
+        return _json(conn, {"ok": True, "printer_fault": printer_fault})
     if path == "/api/gate-scan":  # lecteur de la porte : ?file=<carte imprimée> ou ?bcbp=<données>
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         data = q.get("bcbp") or next((p["bcbp"] for p in prints if p["file"] == q.get("file")), None)
@@ -249,6 +261,8 @@ PANEL_HTML = """<!doctype html>
 <div id="msg"></div></section>
 
 <section><h2>2. Impressions (cartes et étiquettes)</h2>
+<div style="margin:6px 0">Imprimante : <b id="printer">…</b>
+ <button class="gate" id="fault">Simuler une panne (plus de papier)</button> <button class="gate" id="repair">Réparer</button></div>
 <div class="muted">« Scanner à la porte » envoie la carte au lecteur de l'onglet Porte de l'interface.</div><div id="prints" class="muted">Aucune carte pour l'instant.</div></section>
 <section><h2>Journal</h2><div id="events"></div></section>
 
@@ -283,10 +297,14 @@ async function refresh(){
     : "Aucune carte pour l'instant.";
   $("prints").querySelectorAll("button.gate").forEach(b => b.onclick = () =>
     scan("api/gate-scan?file=" + encodeURIComponent(b.dataset.file) + (b.classList.contains("other") ? "&other_flight=1" : "")));
+  $("printer").textContent = s.printer_fault ? "EN PANNE (" + s.printer_fault + ")" : "prête";
+  $("printer").style.color = s.printer_fault ? "#b71c1c" : "#1b5e20";
   $("events").innerHTML = s.events.map(esc).join("<br>") || "—";
 }
 $("custom").onsubmit = (e) => { e.preventDefault();
   const q = new URLSearchParams(new FormData(e.target)); scan("api/scan?" + q.toString()); };
+$("fault").onclick = () => fetch("api/printer-fault?mode=PAPER_OUT").then(refresh);
+$("repair").onclick = () => fetch("api/printer-fault?mode=off").then(refresh);
 refresh(); setInterval(refresh, 2000);
 </script></body></html>
 """

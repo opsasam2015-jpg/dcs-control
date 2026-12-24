@@ -1,0 +1,19 @@
+# HTTPS automatique (Let's Encrypt) pour le domaine défini dans deploy/.env.prod
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+	# Le simulateur CUPPS n'existe pas en production
+	@sim path /cupps-sim* /cupps
+	respond @sim 404
+	reverse_proxy frontend:80
+}

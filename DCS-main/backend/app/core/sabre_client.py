@@ -4,6 +4,7 @@ import httpx
 from dataclasses import dataclass
 from typing import Optional
 from app.config import settings
+from app.services.host_link import journaled
 
 _seq = itertools.count(42)
 
@@ -15,6 +16,7 @@ class SabreResponse:
     error_message: Optional[str] = None
 
 
+@journaled("CHECKIN")
 async def sabre_checkin_call(flight_id: str, pax_id: str, seat: str, pax: dict | None = None) -> SabreResponse:
     if settings.sabre_mock:
         # Règle de démo : passeport expiré => rejet TIMATIC
@@ -42,6 +44,7 @@ async def sabre_checkin_call(flight_id: str, pax_id: str, seat: str, pax: dict |
         return SabreResponse(False, error_message=f"Sabre indisponible: {e}")
 
 
+@journaled("CANCEL")
 async def sabre_cancel_call(flight_id: str, pax_id: str, seq_number: str | None = None) -> SabreResponse:
     """Annule l'enregistrement côté hôte (rollback ou annulation agent)."""
     if settings.sabre_mock:
@@ -60,6 +63,7 @@ async def sabre_cancel_call(flight_id: str, pax_id: str, seq_number: str | None 
         return SabreResponse(False, error_message=f"Sabre indisponible: {e}")
 
 
+@journaled("EQUIPMENT")
 async def sabre_equipment_change(flight_id: str, from_type: str | None, to_type: str,
                                  reseats: list[dict]) -> SabreResponse:
     """Transmet un changement d'appareil et les réaffectations de sièges à l'hôte.

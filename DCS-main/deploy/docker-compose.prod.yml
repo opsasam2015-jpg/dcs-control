@@ -1,0 +1,78 @@
+# Production : HTTPS automatique (Caddy), aucun port interne exposé, sauvegardes MongoDB.
+# Depuis le dossier DCS-main :
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod up -d --build
+# Procédure complète : deploy/DEPLOIEMENT.md
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "20m", max-file: "5"}     # journaux limités à 100 Mo par service
+
+services:
+  mongo:
+    image: mongo:7
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    volumes: [mongo_data:/data/db]
+    healthcheck:
+      test: >
+        mongosh --quiet --eval "try{rs.status().ok}catch(e){rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}).ok}"
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    restart: unless-stopped
+    logging: *logging
+    # aucun port publié : MongoDB n'est joignable que depuis le réseau interne
+
+  backend:
+    build: ../backend
+    env_file: .env.prod
+    environment:
+      APP_ENV: production
+      MONGO_URI: mongodb://mongo:27017/?replicaSet=rs0
+    volumes:
+      - ../backend/config/airline.json:/srv/config/airline.json:ro   # configuration compagnie modifiable sans reconstruire
+    depends_on:
+      mongo: {condition: service_healthy}
+    restart: unless-stopped
+    logging: *logging
+
+  frontend:
+    build:
+      context: ../frontend
+      args:
+        VITE_CUPPS_URL: ${CUPPS_URL:-ws://localhost:9001/cupps}      # démon CUPPS installé sur chaque poste
+    depends_on: [backend]
+    restart: unless-stopped
+    logging: *logging
+
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?définissez DOMAIN dans deploy/.env.prod}
+      ACME_EMAIL: ${ACME_EMAIL:?définissez ACME_EMAIL (certificats HTTPS) dans deploy/.env.prod}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [frontend]
+    restart: unless-stopped
+    logging: *logging
+
+  backup:
+    image: mongo:7
+    entrypoint: ["/bin/bash", "/backup.sh"]
+    environment:
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-6}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      mongo: {condition: service_healthy}
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  mongo_data:
+  caddy_data:
+  caddy_config:

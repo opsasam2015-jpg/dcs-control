@@ -12,6 +12,10 @@
     "fees": {"extra_piece": 100, "overweight": 100}
   },
 
+  "_booking_classes": "Classe de réservation reçue dans les PNL/ADL -> cabine du plan.",
+  "booking_classes": {"J": "J", "C": "J", "D": "J", "I": "J", "Z": "J",
+                      "Y": "Y", "B": "Y", "M": "Y", "H": "Y", "K": "Y", "L": "Y", "Q": "Y", "V": "Y", "S": "Y", "N": "Y", "O": "Y", "G": "Y"},
+
   "exit_row_ineligible_ssr": ["CHLD", "INF", "UMNR", "WCHR", "WCHS", "WCHC", "BLND", "DEAF", "DPNA", "PETC", "MEDA"],
 
   "messages": {

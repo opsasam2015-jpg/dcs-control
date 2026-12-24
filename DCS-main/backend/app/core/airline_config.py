@@ -119,6 +119,8 @@ class Aircraft(BaseModel):
 class AirlineConfig(BaseModel):
     airline: Airline
     baggage: Baggage
+    booking_classes: Dict[str, str] = Field(default_factory=dict,
+                                            description="classe de réservation (PNL/ADL) -> cabine")
     exit_row_ineligible_ssr: List[str] = Field(default_factory=list)
     messages: Messages = Field(default_factory=Messages)
     aircraft: Dict[str, Aircraft] = Field(min_length=1)
@@ -137,6 +139,9 @@ class AirlineConfig(BaseModel):
         missing = cabins - set(self.baggage.allowance)
         if missing:
             raise ValueError(f"franchise bagage manquante pour la/les cabine(s) {sorted(missing)}")
+        bad = {k: v for k, v in self.booking_classes.items() if len(k) != 1 or v not in cabins}
+        if bad:
+            raise ValueError(f"booking_classes : classe sur 1 lettre et cabine existante attendues ({bad})")
         return self
 
 

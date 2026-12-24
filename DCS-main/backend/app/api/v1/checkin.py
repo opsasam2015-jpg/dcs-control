@@ -12,6 +12,7 @@ from app.services import seat_lock
 from app.services.apis import apis_fields, document_matches
 from app.services.equipment import EquipmentChangeError, change_equipment
 from app.services.audit import audit
+from app.services.host_link import enqueue
 from fastapi import Depends
 from app.api.deps import require
 
@@ -149,11 +150,11 @@ async def accept(flight_id: str, body: CheckinRequest, background_tasks: Backgro
         undo = await sabre_cancel_call(flight_id, body.pax_id, resp.seq_number)
         await seat_lock.release_seat(db, flight_id, body.pax_id, seat)
         if not undo.success:
-            log.error("Rollback Sabre impossible pour %s/%s seq %s : %s",
-                      flight_id, body.pax_id, resp.seq_number, undo.error_message)
-            raise HTTPException(503, f"Verrou du siège perdu et annulation Sabre impossible "
-                                     f"({undo.error_message}) : régularisation manuelle requise, "
-                                     f"séquence {resp.seq_number}")
+            await enqueue(db, "CANCEL", {"flight_id": flight_id, "pax_id": body.pax_id, "seq_number": resp.seq_number},
+                          f"verrou du siège {seat} perdu, annulation immédiate refusée : {undo.error_message}")
+            raise HTTPException(503, f"Verrou du siège perdu et annulation Sabre momentanément impossible "
+                                     f"({undo.error_message}) : annulation programmée en reprise automatique "
+                                     f"(séquence {resp.seq_number}). Recommencez l'acceptation.")
         raise HTTPException(409, "Le verrou du siège a expiré pendant l'appel à l'hôte ; "
                                  "enregistrement annulé, recommencez")
 

@@ -17,9 +17,44 @@ docker compose exec backend python -m app.seed   # données de démo
 - Le pont CUPPS attend un démon local sur `ws://localhost:9001/cupps` (messages `{"type":"MRZ","data":{...}}` en entrée, `{"type":"PRINT_ATB","payload":"..."}` en sortie).
 - Change Streams MongoDB ⇒ replica set obligatoire (géré dans docker-compose).
 
+## Vols et listes passagers
+- **Choix du vol** en haut de l'écran : une date, puis un vol de cette date. L'adresse de la page garde le choix, donc un rechargement retombe sur le même vol.
+- Le seed crée le vol de démo AA123 (11/12/2026) et **deux vols du jour** remplis par une PNL. AA301 part environ 35 min après le seed, pour voir les alertes.
+- **Créer un vol** (superviseur) : onglet **Vols** → « + Nouveau vol » (numéro, date, heure de départ UTC, escales, appareil). Le vol est créé vide.
+- **Importer les passagers** (superviseur, vol ouvert) : onglet **Vol** → « Liste passagers ». Collez une **PNL** (liste complète) ou une **ADL** (sections ADD / DEL / CHG), cliquez sur **Vérifier**, puis sur **Importer**.
+  - La classe de réservation donne la cabine (`booking_classes` dans `airline.json`).
+  - Un titre enfant (MSTR, MISS, CHD) ajoute le service CHLD.
+  - **Un passager déjà accepté n'est jamais supprimé ni changé de cabine par une liste** : il est signalé « à vérifier ».
+  - Format simplifié, décrit en tête de `backend/app/core/pnl.py`, à valider avec la compagnie.
+
+## Tableau de bord superviseur (onglet Vols)
+Tous les vols d'une journée, mis à jour toutes les 10 s : départ et compte à rebours, appareil, statut, remplissage (réservés et acceptés), acceptés, à bord, bagages. Un clic ouvre le vol.
+
+Alertes affichées :
+
+| Alerte | Niveau |
+|---|---|
+| Passagers acceptés sans siège | critique |
+| Heure de départ dépassée | critique |
+| Passagers non embarqués à moins de 20 min | critique |
+| Enregistrement encore ouvert à moins de 45 min | avertissement |
+| APIS non vérifié | information |
+
+## Lien avec l'hôte (Sabre)
+- Chaque appel à l'hôte est **journalisé** (opération, durée, résultat), sans donnée personnelle : pour le passeport, le journal indique seulement s'il y en avait un.
+- Une compensation qui échoue (annulation après perte de verrou, retour à l'ancien appareil) entre dans une **file de reprise automatique**. Elle est rejouée avec des délais croissants (1 min, puis 2, 5, 10… jusqu'à 16 h), et marquée **ABANDONNÉE** après 10 essais.
+- Suivi par le superviseur : onglet **Vol** → « Échanges avec l'hôte », avec le bouton « Relancer maintenant ». API : `/api/v1/host/exchanges`, `/api/v1/host/outbox`.
+
+## Pont CUPPS (matériel des postes)
+- Protocole entre l'interface et le démon du poste : `tools/cupps_bridge/PROTOCOLE.md`.
+- `tools/cupps_bridge/bridge.py` est un pont générique qui délègue le matériel à un *backend* interchangeable : `console` pour les essais, `cupps_platform` pour la plateforme de l'aéroport (étapes décrites, **à compléter**).
+- Test de conformité de n'importe quel démon : `python tools/cupps_bridge/contract_test.py ws://localhost:9001/cupps [--sim http://localhost:9001]`. Le simulateur passe 15 vérifications sur 15.
+- Une imprimante en panne renvoie un refus explicite, affiché à l'agent. Pour l'essayer : bouton « Simuler une panne » du simulateur.
+
 ## Configuration de la compagnie
 Toutes les valeurs propres à la compagnie sont dans **`backend/config/airline.json`** (valeurs de démonstration à remplacer) :
 - `airline` : code IATA et code numérique (plaques bagages) ;
+- `booking_classes` : classe de réservation (PNL/ADL) vers la cabine du plan ;
 - `baggage` : devise, poids maximum en soute, franchise par cabine, tarifs d'excédent ;
 - `exit_row_ineligible_ssr` : services spéciaux interdits en rang d'issue de secours ;
 - `messages` : adressage Type B (émetteur, destinataires par type de message, priorité). Vide = messages sans en-tête ;
@@ -33,6 +68,7 @@ Après une modification : `docker compose up -d --build backend`. Autre emplacem
 Les **formats** des messages (LDM, PSM, PTM, BSM) restent simplifiés dans `backend/app/core/iata_parser.py` : à valider contre les spécifications IATA (AHM, Rés. 740) et les exigences de la compagnie.
 
 ## Passage en production
+**Procédure complète : `deploy/DEPLOIEMENT.md`** (serveur, HTTPS automatique avec Caddy, aucun port interne exposé, sauvegardes MongoDB toutes les 6 h avec restauration, journaux limités, serveur sans droits root). Points clés :
 1. Dans `backend/.env` : `APP_ENV=production` et `AUTH_SECRET=<valeur générée>` :
    ```bash
    docker compose exec backend python -m app.admin gen-secret
@@ -45,7 +81,7 @@ Les **formats** des messages (LDM, PSM, PTM, BSM) restent simplifiés dans `back
    docker compose exec backend python -m app.admin list
    ```
    Autres commandes : `set-pin`, `disable`, `enable`. Changer un PIN ou désactiver un compte **révoque ses sessions ouvertes**. Le système refuse de rester sans superviseur actif.
-3. En production, `python -m app.seed` ne crée plus d'agents de démo.
+3. En production, `python -m app.seed` (données de démonstration) est désactivé.
 4. `SABRE_MOCK=false` et `SABRE_TOKEN` pour parler au vrai hôte (un avertissement s'affiche au démarrage sinon).
 
 ## Agents et rôles

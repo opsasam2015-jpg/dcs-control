@@ -6,7 +6,7 @@ from app.core.seatmaps import build_seat_map
 def build():
     seats = build_seat_map("B738")
     return {
-        "_id": "AA123_20261211_JFK", "flight_number": "AA123", "departure_date": "2026-12-11",
+        "_id": "AA123_20261211_JFK", "flight_number": "AA123", "departure_date": "2026-12-11", "std": "14:30",
         "origin": "DFW", "destination": "JFK", "aircraft_type": "B738", "status": "OPEN",
         "seat_map": seats, "seat_map_version": 0,
         "passengers": [
@@ -32,6 +32,34 @@ def build():
     }
 
 
+def _pnl(fno: str, day, origin: str, dest: str, lines: list[str]) -> str:
+    from app.core.pnl import MONTHS
+    return "\n".join(["PNL", f"{fno}/{day.day:02d}{MONTHS[day.month - 1]} {origin} PART1", *lines, "ENDPNL"])
+
+
+def build_today_flights(now=None) -> list[dict]:
+    """Deux vols du jour remplis par une PNL : l'un part dans ~35 min (alertes), l'autre dans ~3 h."""
+    from datetime import datetime, timedelta, timezone
+    from app.core.pnl import parse
+    from app.services.flights import apply_list, new_flight
+    now = now or datetime.now(timezone.utc)
+    out = []
+    for fno, dest, ac, delta, lines in [
+        ("AA301", "ORD", "E190", timedelta(minutes=35), [
+            "-ORD003Y", "1GARCIA/LUISMR .L/ORD301", ".R/TKNE HK1 0012345600001",
+            "2NGUYEN/LINHMS/BAOMSTR .L/ORD302", ".R/TKNE HK1 0012345600002/1", ".R/TKNE HK1 0012345600003/2",
+            "-ORD001J", "1ROSSI/MARCOMR .L/ORD303", ".R/WCHR HK1"]),
+        ("AA200", "LAX", "A320", timedelta(hours=3), [
+            "-LAX002Y", "1SMITH/JOHNMR .L/LAX201", "1KOWALSKI/ANNAMS .L/LAX202",
+            "-LAX001C", "1TANAKA/YUKIMS .L/LAX203"]),
+    ]:
+        dep = now + delta
+        f = new_flight(fno, dep.date().isoformat(), "DFW", dest, f"{dep:%H}:{dep.minute // 5 * 5:02d}", ac)
+        f["passengers"], _ = apply_list(f, parse(_pnl(fno, dep.date(), "DFW", dest, lines)))
+        out.append(f)
+    return out
+
+
 # Agents de DÉMONSTRATION : PIN connus, à remplacer avant tout usage réel
 DEMO_AGENTS = [
     ("COMPTOIR1", "Agent guichet 1", "CHECKIN", "1111"),
@@ -47,14 +75,17 @@ def build_agents():
 
 
 async def main():
+    from app.config import settings
+    if settings.app_env.lower() == "production":
+        print("APP_ENV=production : le seed (données de DÉMONSTRATION) est désactivé. "
+              "Créez les agents avec python -m app.admin et les vols depuis l'onglet Vols.")
+        return
     from app.db import db
     f = build()
     await db.flights.replace_one({"_id": f["_id"]}, f, upsert=True)
-    from app.config import settings
-    if settings.app_env.lower() == "production":
-        print("Seed OK:", f["_id"], "· APP_ENV=production : aucun agent de démo créé "
-              "(créez les vôtres : python -m app.admin add …)")
-        return
+    for t in build_today_flights():
+        await db.flights.replace_one({"_id": t["_id"]}, t, upsert=True)
+        print("Vol du jour :", t["_id"], t["std"], f"({len(t['passengers'])} passagers importés par PNL)")
     for a in build_agents():
         await db.agents.replace_one({"_id": a["_id"]}, a, upsert=True)
     print("Seed OK:", f["_id"], "· agents :", ", ".join(f"{a}/{pin}" for a, _, _, pin in DEMO_AGENTS))

@@ -154,8 +154,11 @@ def test_failed_compensation_asks_for_manual_fix(mongo):
             return SabreResponse(True)
         return SabreResponse(False, error_message="TIMEOUT")
 
+    mongo.host_outbox.delete_many({})
     e = _run_change(host)
-    assert e.status == 503 and "régularisation manuelle" in str(e)
+    assert e.status == 503 and "reprise automatique" in str(e)
+    item = mongo.host_outbox.find_one({"op": "EQUIPMENT"})
+    assert item["status"] == "PENDING" and item["args"]["to_type"] == "B738" and item["args"]["from_type"] == "E190"
 
 
 def test_simulation_does_not_call_host(mongo):

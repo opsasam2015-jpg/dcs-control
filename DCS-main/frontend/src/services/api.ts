@@ -12,7 +12,7 @@ export interface EquipmentReport {
   summary: { kept: number; moved: number; unassigned: number }; changes: SeatChange[];
 }
 export interface FlightInfo {
-  _id: string; flight_number: string; origin: string; destination: string; departure_date: string;
+  _id: string; flight_number: string; origin: string; destination: string; departure_date: string; std?: string;
   aircraft_type: string; status: "OPEN" | "CLOSED" | "DEPARTED"; departed_at?: string;
   passengers: Passenger[];
 }
@@ -54,6 +54,26 @@ export interface GroupInfo {
 export interface GroupResult {
   pnr: string; accepted: number;
   results: { pax_id: string; name: string; ok: boolean; seat?: string; seq_number?: string; pectab?: string; error?: string }[];
+}
+export interface Alert { level: "error" | "warning" | "info"; text: string }
+export interface FlightSummary {
+  id: string; flight_number: string; departure_date: string; std: string | null; origin: string; destination: string;
+  aircraft_type: string; status: "OPEN" | "CLOSED" | "DEPARTED"; minutes_to_departure: number | null; seats: number;
+  booked: number; accepted: number; boarded: number; load_factor: number; bags: number; alerts: Alert[];
+}
+export interface Dashboard {
+  date: string; generated_at: string; flights: FlightSummary[];
+  totals: { flights: number; booked: number; accepted: number; boarded: number; bags: number; alerts: number };
+}
+export interface NewFlight { flight_number: string; departure_date: string; std: string; origin: string; destination: string; aircraft_type: string }
+export interface ListReport {
+  kind: "PNL" | "ADL"; dry_run: boolean; total: number;
+  added: string[]; removed: string[]; updated: string[]; warnings: string[]; errors: string[];
+}
+export interface HostExchange { at: string; op: string; pax_id: string | null; ok: boolean; error: string | null; seq_number: string | null; duration_ms: number }
+export interface OutboxItem {
+  _id: string; op: string; reason: string; status: "PENDING" | "RUNNING" | "DONE" | "FAILED";
+  attempts: number; created_at: string; next_at: string; last_error: string | null;
 }
 export type Role = "CHECKIN" | "GATE" | "SUPERVISOR";
 export interface Agent { id: string; name: string; role: Role; role_label: string }
@@ -106,6 +126,12 @@ export const api = {
   // connexion
   login: (agent_id: string, pin: string) => call<{ token: string; agent: Agent }>("/auth/login", send("POST", { agent_id, pin })),
   me: () => call<Agent>("/auth/me"),
+  // vols
+  flightDates: () => call<string[]>("/flight-dates"),
+  flights: (date: string) => call<FlightSummary[]>(`/flights?date=${enc(date)}`),
+  dashboard: (date: string) => call<Dashboard>(`/dashboard?date=${enc(date)}`),
+  createFlight: (body: NewFlight) => call<FlightSummary>("/flights", send("POST", body)),
+  importList: (f: string, text: string, dry_run: boolean) => call<ListReport>(`${fl(f)}/passenger-list`, send("POST", { text, dry_run })),
   // vol
   flight: (f: string) => call<FlightInfo>(fl(f)),
   passengers: (f: string, q = "") => call<Passenger[]>(`${fl(f)}/passengers?q=${enc(q)}`),
@@ -117,6 +143,9 @@ export const api = {
   depart: (f: string, offload_missing: boolean) => call<DepartResult>(`${fl(f)}/depart`, send("POST", { offload_missing })),
   messages: (f: string, type?: string) => call<DcsMessage[]>(`${fl(f)}/messages${type ? `?type=${enc(type)}` : ""}`),
   audit: (f: string) => call<AuditEntry[]>(`${fl(f)}/audit`),
+  hostExchanges: (f: string) => call<HostExchange[]>(`/host/exchanges?flight_id=${enc(f)}&limit=15`),
+  hostOutbox: (f: string) => call<OutboxItem[]>(`/host/outbox?flight_id=${enc(f)}`),
+  hostRetry: (id: string) => call<{ status: string }>(`/host/outbox/${enc(id)}/retry`, send("POST")),
   // guichet
   checkin: (f: string, pax_id: string, requested_seat: string, document?: TravelDocument) =>
     call<CheckinResult>(`${fl(f)}/checkin`, send("POST", { pax_id, requested_seat, ...(document ? { document } : {}) })),
